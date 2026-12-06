@@ -1,4 +1,5 @@
 using AtariDrumSynthDemo2AmigaMod.Mod;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Mod;
 
@@ -7,19 +8,20 @@ public sealed class ModTests
     [Fact]
     public void ProTracker_PeriodsAndRates()
     {
-        Assert.Equal(127, ProTracker.PeriodOf("A-3"));
-        Assert.Equal(113, ProTracker.PeriodOf("B-3"));
-        Assert.Equal(428, ProTracker.PeriodOf("C-2"));
-        Assert.Throws<ArgumentException>(() => ProTracker.PeriodOf("H-3"));
-        Assert.Equal(27928.31, ProTracker.SampleRateForPeriod(127), 2);
-        Assert.True(ProTracker.PeriodOf("A-3") >= ProTracker.MinimumHardwarePeriod);
+        ProTracker.PeriodOf("A-3").Should().Be(127);
+        ProTracker.PeriodOf("B-3").Should().Be(113);
+        ProTracker.PeriodOf("C-2").Should().Be(428);
+        var unknownNote = () => ProTracker.PeriodOf("H-3");
+        unknownNote.Should().ThrowExactly<ArgumentException>();
+        ProTracker.SampleRateForPeriod(127).Should().BeApproximately(27928.31, 1e-2);
+        ProTracker.PeriodOf("A-3").Should().BeGreaterOrEqualTo(ProTracker.MinimumHardwarePeriod);
     }
 
     [Fact]
     public void ProTracker_TickUsesIntegerCiaTimer()
     {
         // 1773447 / 125 = 14187 (celočíselně) tiků CIA po 1/709379 s.
-        Assert.Equal(14187 / 709379.0, ProTracker.TickSeconds(125), 12);
+        ProTracker.TickSeconds(125).Should().BeApproximately(14187 / 709379.0, 1e-12);
     }
 
     [Fact]
@@ -27,9 +29,9 @@ public sealed class ModTests
     {
         var (speed, bpm, row) = ProTracker.ChooseTempo(0.1114391);
 
-        Assert.Equal(7, speed);
-        Assert.Equal(157, bpm);
-        Assert.InRange(row / 0.1114391 - 1, 0, 0.0002); // +0,016 %, za 1047 kroků +18 ms
+        speed.Should().Be(7);
+        bpm.Should().Be(157);
+        (row / 0.1114391 - 1).Should().BeInRange(0, 0.0002); // +0,016 %, za 1047 kroků +18 ms
     }
 
     [Fact]
@@ -37,14 +39,16 @@ public sealed class ModTests
     {
         var (speed, bpm, _) = ProTracker.ChooseTempo(6 * ProTracker.TickSeconds(125));
 
-        Assert.Equal(6, speed);
-        Assert.Equal(125, bpm);
+        speed.Should().Be(6);
+        bpm.Should().Be(125);
     }
 
     [Fact]
     public void ChooseTempo_RejectsNonPositiveRow()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => ProTracker.ChooseTempo(0));
+        var choose = () => ProTracker.ChooseTempo(0);
+
+        choose.Should().ThrowExactly<ArgumentOutOfRangeException>();
     }
 
     private static ModModule TinyModule()
@@ -72,28 +76,28 @@ public sealed class ModTests
     {
         var bytes = Write(TinyModule());
 
-        Assert.Equal(1084 + 1024 + 4, bytes.Length);
-        Assert.Equal("Test"u8.ToArray(), bytes[..4]);
-        Assert.All(bytes[4..20], value => Assert.Equal(0, value));
+        bytes.Should().HaveCount(1084 + 1024 + 4);
+        bytes[..4].Should().Equal("Test"u8.ToArray());
+        bytes[4..20].Should().OnlyContain(value => value == 0);
 
         // Hlavička vzorku 1: jméno, délka 2 slova, jemné ladění −1 = 0x0F, hlasitost 64, smyčka 0 / 1 slovo.
-        Assert.Equal("KICK"u8.ToArray(), bytes[20..24]);
-        Assert.Equal(new byte[] { 0, 2, 0x0F, 64, 0, 0, 0, 1 }, bytes[42..50]);
+        bytes[20..24].Should().Equal("KICK"u8.ToArray());
+        bytes[42..50].Should().Equal(0, 2, 0x0F, 64, 0, 0, 0, 1);
 
         // Prázdný vzorek 2: nulová délka a hlasitost, délka smyčky 1 slovo.
-        Assert.Equal(new byte[] { 0, 0, 0, 0, 0, 0, 0, 1 }, bytes[72..80]);
+        bytes[72..80].Should().Equal(0, 0, 0, 0, 0, 0, 0, 1);
 
-        Assert.Equal(1, bytes[950]);
-        Assert.Equal(127, bytes[951]);
-        Assert.Equal(0, bytes[952]);
-        Assert.Equal("M.K."u8.ToArray(), bytes[1080..1084]);
+        bytes[950].Should().Be(1);
+        bytes[951].Should().Be(127);
+        bytes[952].Should().Be(0);
+        bytes[1080..1084].Should().Equal("M.K."u8.ToArray());
 
         // Řádek 0: kanál 1 nota (vzorek 1, perioda 127), kanál 2 efekt F07; řádek 63 kanál 4 efekt F9D.
-        Assert.Equal(new byte[] { 0x00, 127, 0x10, 0x00 }, bytes[1084..1088]);
-        Assert.Equal(new byte[] { 0x00, 0x00, 0x0F, 0x07 }, bytes[1088..1092]);
-        Assert.Equal(new byte[] { 0x00, 0x00, 0x0F, 157 }, bytes[(1084 + 63 * 16 + 12)..(1084 + 64 * 16)]);
+        bytes[1084..1088].Should().Equal(0x00, 127, 0x10, 0x00);
+        bytes[1088..1092].Should().Equal(0x00, 0x00, 0x0F, 0x07);
+        bytes[(1084 + 63 * 16 + 12)..(1084 + 64 * 16)].Should().Equal(0x00, 0x00, 0x0F, 157);
 
-        Assert.Equal(new byte[] { 0, 0, 10, 0xF6 }, bytes[^4..]);
+        bytes[^4..].Should().Equal(0, 0, 10, 0xF6);
     }
 
     [Fact]
@@ -110,7 +114,7 @@ public sealed class ModTests
         var bytes = Write(module);
 
         var cell = 1084 + 16 + 8;
-        Assert.Equal(new byte[] { 0x10 | 0x03, 0x58, 0x30 | 0x0C, 0x40 }, bytes[cell..(cell + 4)]);
+        bytes[cell..(cell + 4)].Should().Equal(0x10 | 0x03, 0x58, 0x30 | 0x0C, 0x40);
     }
 
     [Theory]
@@ -151,7 +155,9 @@ public sealed class ModTests
                 break;
         }
 
-        Assert.Throws<InvalidOperationException>(() => ModWriter.Validate(module));
+        var validate = () => ModWriter.Validate(module);
+
+        validate.Should().ThrowExactly<InvalidOperationException>();
     }
 
     [Fact]
@@ -163,17 +169,18 @@ public sealed class ModTests
         var module = ModBuilder.Build(new SongDescription("Song", samples, steps, 127, 7, 157));
 
         var center = new ModCell(1, 127, ModBuilder.EffectSetVolume, 45);
-        Assert.Equal(2, module.Patterns.Count);
-        Assert.Equal([0, 1], module.Orders);
-        Assert.Equal(center, module.Patterns[0].Cells[0, ModBuilder.LeftChannel]);
-        Assert.Equal(center, module.Patterns[0].Cells[0, ModBuilder.RightChannel]);
-        Assert.Equal(default, module.Patterns[0].Cells[1, ModBuilder.LeftChannel]);
-        Assert.Equal(default, module.Patterns[0].Cells[1, ModBuilder.RightChannel]);
-        Assert.Equal(center with { Sample = 2 }, module.Patterns[0].Cells[2, ModBuilder.LeftChannel]);
-        Assert.Equal(center with { Sample = 2 }, module.Patterns[1].Cells[0, ModBuilder.RightChannel]);
-        Assert.Equal(new ModCell(0, 0, 0xF, 7), module.Patterns[0].Cells[0, ModBuilder.SpeedChannel]);
-        Assert.Equal(new ModCell(0, 0, 0xF, 157), module.Patterns[0].Cells[0, ModBuilder.BpmChannel]);
-        ModWriter.Validate(module);
+        module.Patterns.Should().HaveCount(2);
+        module.Orders.Should().Equal(0, 1);
+        module.Patterns[0].Cells[0, ModBuilder.LeftChannel].Should().Be(center);
+        module.Patterns[0].Cells[0, ModBuilder.RightChannel].Should().Be(center);
+        module.Patterns[0].Cells[1, ModBuilder.LeftChannel].Should().Be(default(ModCell));
+        module.Patterns[0].Cells[1, ModBuilder.RightChannel].Should().Be(default(ModCell));
+        module.Patterns[0].Cells[2, ModBuilder.LeftChannel].Should().Be(center with { Sample = 2 });
+        module.Patterns[1].Cells[0, ModBuilder.RightChannel].Should().Be(center with { Sample = 2 });
+        module.Patterns[0].Cells[0, ModBuilder.SpeedChannel].Should().Be(new ModCell(0, 0, 0xF, 7));
+        module.Patterns[0].Cells[0, ModBuilder.BpmChannel].Should().Be(new ModCell(0, 0, 0xF, 157));
+        var validate = () => ModWriter.Validate(module);
+        validate.Should().NotThrow();
     }
 
     [Fact]
@@ -184,28 +191,37 @@ public sealed class ModTests
         var module = ModBuilder.Build(new SongDescription("Song", samples, [0, 0, 0], 127, 7, 157, [-1, 1, 0.6]));
 
         var cells = module.Patterns[0].Cells;
-        Assert.Equal(new ModCell(1, 127, 0, 0), cells[0, ModBuilder.LeftChannel]); // zcela vlevo: výchozí hlasitost 64
-        Assert.Equal(default, cells[0, ModBuilder.RightChannel]);
-        Assert.Equal(default, cells[1, ModBuilder.LeftChannel]);
-        Assert.Equal(new ModCell(1, 127, 0, 0), cells[1, ModBuilder.RightChannel]);
-        Assert.Equal(new ModCell(1, 127, ModBuilder.EffectSetVolume, 20), cells[2, ModBuilder.LeftChannel]);
-        Assert.Equal(new ModCell(1, 127, ModBuilder.EffectSetVolume, 61), cells[2, ModBuilder.RightChannel]);
+        cells[0, ModBuilder.LeftChannel].Should().Be(new ModCell(1, 127, 0, 0)); // zcela vlevo: výchozí hlasitost 64
+        cells[0, ModBuilder.RightChannel].Should().Be(default(ModCell));
+        cells[1, ModBuilder.LeftChannel].Should().Be(default(ModCell));
+        cells[1, ModBuilder.RightChannel].Should().Be(new ModCell(1, 127, 0, 0));
+        cells[2, ModBuilder.LeftChannel].Should().Be(new ModCell(1, 127, ModBuilder.EffectSetVolume, 20));
+        cells[2, ModBuilder.RightChannel].Should().Be(new ModCell(1, 127, ModBuilder.EffectSetVolume, 61));
     }
 
     [Fact]
     public void Build_RejectsPanCountDifferentFromSteps()
     {
         var samples = new List<ModSample> { new("A", [0, 0]) };
-        Assert.Throws<ArgumentException>(() => ModBuilder.Build(new SongDescription("S", samples, [0, 0], 127, 7, 157, [0])));
+
+        var build = () => ModBuilder.Build(new SongDescription("S", samples, [0, 0], 127, 7, 157, [0]));
+
+        build.Should().ThrowExactly<ArgumentException>();
     }
 
     [Fact]
     public void Build_RejectsUnknownInstrumentAndInvalidTempo()
     {
         var samples = new List<ModSample> { new("A", [0, 0]) };
-        Assert.Throws<ArgumentOutOfRangeException>(() => ModBuilder.Build(new SongDescription("S", samples, [1], 127, 7, 157)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ModBuilder.Build(new SongDescription("S", samples, [0], 127, 32, 157)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ModBuilder.Build(new SongDescription("S", samples, [0], 127, 7, 31)));
-        Assert.Throws<ArgumentException>(() => ModBuilder.Build(new SongDescription("S", samples, [], 127, 7, 157)));
+
+        var unknownInstrument = () => ModBuilder.Build(new SongDescription("S", samples, [1], 127, 7, 157));
+        var speedTooHigh = () => ModBuilder.Build(new SongDescription("S", samples, [0], 127, 32, 157));
+        var bpmTooLow = () => ModBuilder.Build(new SongDescription("S", samples, [0], 127, 7, 31));
+        var noSteps = () => ModBuilder.Build(new SongDescription("S", samples, [], 127, 7, 157));
+
+        unknownInstrument.Should().ThrowExactly<ArgumentOutOfRangeException>();
+        speedTooHigh.Should().ThrowExactly<ArgumentOutOfRangeException>();
+        bpmTooLow.Should().ThrowExactly<ArgumentOutOfRangeException>();
+        noSteps.Should().ThrowExactly<ArgumentException>();
     }
 }

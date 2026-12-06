@@ -1,6 +1,7 @@
 using AtariDrumSynthDemo2AmigaMod.Audio;
 using AtariDrumSynthDemo2AmigaMod.Samples;
 using AtariDrumSynthDemo2AmigaMod.Tests.Audio;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Samples;
 
@@ -15,11 +16,8 @@ public sealed class SampleTests
 
         var output = KaiserResampler.Resample(input, 44100, TargetRate);
 
-        Assert.Equal((int) Math.Ceiling(2000 * TargetRate / 44100), output.Length);
-        for (var i = 100; i < output.Length - 100; i++)
-        {
-            Assert.Equal(0.4, output[i], 6);
-        }
+        output.Should().HaveCount((int) Math.Ceiling(2000 * TargetRate / 44100));
+        output[100..^100].Should().OnlyContain(value => Math.Abs(value - 0.4) < 1e-6);
     }
 
     [Fact]
@@ -40,8 +38,8 @@ public sealed class SampleTests
         }
 
         var seconds = middle.Length / TargetRate;
-        Assert.InRange(crossings / seconds, 998.0, 1002.0); // počet průchodů nulou v okně ±1
-        Assert.Equal(1.0, middle.Max(), 2);
+        (crossings / seconds).Should().BeInRange(998.0, 1002.0); // počet průchodů nulou v okně ±1
+        middle.Max().Should().BeApproximately(1.0, 1e-2);
     }
 
     [Fact]
@@ -54,32 +52,34 @@ public sealed class SampleTests
 
         var middle = output.Skip(1000).Take(output.Length - 2000).ToArray();
         var rms = Math.Sqrt(middle.Average(value => value * value));
-        Assert.True(rms < 0.01, $"efektivní hodnota {rms}");
+        rms.Should().BeLessThan(0.01, "efektivní hodnota zrcadleného tónu");
     }
 
     [Fact]
     public void BesselI0_MatchesKnownValues()
     {
-        Assert.Equal(1.0, KaiserResampler.BesselI0(0), 12);
-        Assert.Equal(427.56411572180474, KaiserResampler.BesselI0(8), 6);
+        KaiserResampler.BesselI0(0).Should().BeApproximately(1.0, 1e-12);
+        KaiserResampler.BesselI0(8).Should().BeApproximately(427.56411572180474, 1e-6);
     }
 
     [Fact]
     public void CommonScale_MapsLargestPositiveTo127()
     {
-        Assert.Equal(254, SampleQuantizer.CommonScale([[0, 0.2], [0.5, -0.1]]), 9);
+        SampleQuantizer.CommonScale([[0, 0.2], [0.5, -0.1]]).Should().BeApproximately(254, 1e-9);
     }
 
     [Fact]
     public void CommonScale_LimitsByNegativePeak()
     {
-        Assert.Equal(128, SampleQuantizer.CommonScale([[0.5, -1.0]]), 9);
+        SampleQuantizer.CommonScale([[0.5, -1.0]]).Should().BeApproximately(128, 1e-9);
     }
 
     [Fact]
     public void CommonScale_ThrowsForSilentSamples()
     {
-        Assert.Throws<InvalidDataException>(() => SampleQuantizer.CommonScale([[0.0, 0.0]]));
+        var scale = () => SampleQuantizer.CommonScale([[0.0, 0.0]]);
+
+        scale.Should().ThrowExactly<InvalidDataException>();
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class SampleTests
     {
         var data = SampleQuantizer.ToSigned8([0.5, 1.0, -2.0], 100);
 
-        Assert.Equal([0, 0, 50, 100, -128, 0], data.Select(value => (int) value));
+        data.Select(value => (int) value).Should().Equal(0, 0, 50, 100, -128, 0);
     }
 
     [Fact]
@@ -101,16 +101,14 @@ public sealed class SampleTests
 
         var candidate = SampleExtractor.Prepare(signal, hit, alpha)!;
 
-        Assert.True(candidate.IsClean);
-        Assert.Equal(0, candidate.Data[0], 9);
-        Assert.Equal(0, candidate.Data[^1], 9);
+        candidate.IsClean.Should().BeTrue();
+        candidate.Data[0].Should().BeApproximately(0, 1e-9);
+        candidate.Data[^1].Should().BeApproximately(0, 1e-9);
 
         // Tělo vzorku je přesně výstup POKEY (unipolární pulsy 0 / 0,4), ne nahrávka po horní propusti.
         var start = hit.OnsetIndex - SampleExtractor.PreRollSamples;
-        for (var i = 0; i < hit.Length - 10; i++)
-        {
-            Assert.Equal(pokey[start + i], candidate.Data[i], 6);
-        }
+        var body = hit.Length - 10;
+        candidate.Data.Take(body).Should().Equal(pokey.Skip(start).Take(body), (actual, expected) => Math.Abs(actual - expected) < 1e-6);
     }
 
     [Fact]
@@ -131,7 +129,7 @@ public sealed class SampleTests
 
         var candidate = SampleExtractor.Prepare(signal, hit, alpha)!;
 
-        Assert.False(candidate.IsClean);
+        candidate.IsClean.Should().BeFalse();
     }
 
     [Fact]
@@ -140,6 +138,6 @@ public sealed class SampleTests
         var signal = new AudioSignal(new double[1000], SignalTestData.Rate);
         var hit = new Hit(0, 10, 500, []);
 
-        Assert.Null(SampleExtractor.Prepare(signal, hit, 0.9999));
+        SampleExtractor.Prepare(signal, hit, 0.9999).Should().BeNull();
     }
 }

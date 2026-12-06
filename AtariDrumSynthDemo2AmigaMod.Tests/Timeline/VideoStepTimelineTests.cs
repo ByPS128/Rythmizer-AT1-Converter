@@ -1,5 +1,6 @@
 using AtariDrumSynthDemo2AmigaMod.Timeline;
 using AtariDrumSynthDemo2AmigaMod.Video;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Timeline;
 
@@ -48,12 +49,12 @@ public sealed class VideoStepTimelineTests
     {
         var timeline = VideoStepTimeline.Build(Frames());
 
-        Assert.Equal([0, 1, 2, 3, 4], timeline.Steps.Select(step => step.Number));
-        Assert.Equal([3, 6, 9, 12, 15], timeline.Steps.Select(step => step.StartFrame));
-        Assert.Equal([3, 3, 3, 3, 3], timeline.Steps.Select(step => step.FrameCount));
-        Assert.Equal(3.0, timeline.FramesPerStep, 6);
-        Assert.Equal(3.0, timeline.FirstStepFrame, 6);
-        Assert.Empty(timeline.Warnings);
+        timeline.Steps.Select(step => step.Number).Should().Equal(0, 1, 2, 3, 4);
+        timeline.Steps.Select(step => step.StartFrame).Should().Equal(3, 6, 9, 12, 15);
+        timeline.Steps.Select(step => step.FrameCount).Should().Equal(3, 3, 3, 3, 3);
+        timeline.FramesPerStep.Should().BeApproximately(3.0, 1e-6);
+        timeline.FirstStepFrame.Should().BeApproximately(3.0, 1e-6);
+        timeline.Warnings.Should().BeEmpty();
     }
 
     [Fact]
@@ -61,11 +62,11 @@ public sealed class VideoStepTimelineTests
     {
         var steps = VideoStepTimeline.Build(Frames()).Steps;
 
-        Assert.Equal(2, steps[0].MarkerRow); // nově rozsvícená
-        Assert.Equal(2, steps[1].MarkerRow); // vír: svítí i mimo první snímek kroku
-        Assert.Equal(0, steps[2].MarkerRow); // dosvit SNARE se nepočítá, rozhoduje HH CLOSED
-        Assert.Null(steps[3].MarkerRow);
-        Assert.Null(steps[4].MarkerRow);
+        steps[0].MarkerRow.Should().Be(2); // nově rozsvícená
+        steps[1].MarkerRow.Should().Be(2); // vír: svítí i mimo první snímek kroku
+        steps[2].MarkerRow.Should().Be(0); // dosvit SNARE se nepočítá, rozhoduje HH CLOSED
+        steps[3].MarkerRow.Should().BeNull();
+        steps[4].MarkerRow.Should().BeNull();
     }
 
     [Fact]
@@ -79,15 +80,18 @@ public sealed class VideoStepTimelineTests
 
         var timeline = VideoStepTimeline.Build(frames);
 
-        Assert.Equal([0, 1, 2, 3, 4], timeline.Steps.Select(step => step.Number));
-        Assert.Equal(4, timeline.Steps[2].StartFrame);
-        Assert.Contains(timeline.Warnings, warning => warning.Contains("skočilo z 1 na 3"));
+        timeline.Steps.Select(step => step.Number).Should().Equal(0, 1, 2, 3, 4);
+        timeline.Steps[2].StartFrame.Should().Be(4);
+        timeline.Warnings.Should().Contain(warning => warning.Contains("skočilo z 1 na 3"));
     }
 
     [Fact]
     public void Build_ThrowsWithoutCounterChanges()
     {
         var frames = new List<FrameObservation> { Frame(0, null), Frame(1, 0), Frame(2, 0) };
-        Assert.Throws<InvalidDataException>(() => VideoStepTimeline.Build(frames));
+
+        var build = () => VideoStepTimeline.Build(frames);
+
+        build.Should().ThrowExactly<InvalidDataException>();
     }
 }

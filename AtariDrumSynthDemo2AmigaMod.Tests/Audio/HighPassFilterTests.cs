@@ -1,4 +1,5 @@
 using AtariDrumSynthDemo2AmigaMod.Audio;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Audio;
 
@@ -14,10 +15,7 @@ public sealed class HighPassFilterTests
 
         var restored = HighPassFilter.Invert(recorded, Alpha);
 
-        for (var i = 0; i < pokey.Length; i++)
-        {
-            Assert.Equal(pokey[i], restored[i], 9);
-        }
+        restored.Should().Equal(pokey, (actual, expected) => Math.Abs(actual - expected) < 1e-9);
     }
 
     [Fact]
@@ -30,7 +28,7 @@ public sealed class HighPassFilterTests
 
         // Po skoku na 1 klesne výstup za jednu časovou konstantu na 1/e.
         var tauIndex = (int) (0.158 * SignalTestData.Rate);
-        Assert.Equal(Math.Exp(-1), output[tauIndex + 1], 3);
+        output[tauIndex + 1].Should().BeApproximately(Math.Exp(-1), 1e-3);
     }
 
     [Fact]
@@ -42,8 +40,8 @@ public sealed class HighPassFilterTests
 
         var (tau, measurements) = HighPassFilter.EstimateTimeConstant(signal, SignalEnvelope.Create(recorded));
 
-        Assert.True(measurements >= 10, $"měření: {measurements}");
-        Assert.Equal(HighPassFilter.DefaultTimeConstantSeconds, tau, 3);
+        measurements.Should().BeGreaterOrEqualTo(10);
+        tau.Should().BeApproximately(HighPassFilter.DefaultTimeConstantSeconds, 1e-3);
     }
 
     [Fact]
@@ -58,7 +56,7 @@ public sealed class HighPassFilterTests
 
         var (tau, measurements) = HighPassFilter.EstimateTimeConstant(new AudioSignal(noise, SignalTestData.Rate), SignalEnvelope.Create(noise));
 
-        Assert.Equal(0, measurements);
-        Assert.Equal(HighPassFilter.DefaultTimeConstantSeconds, tau);
+        measurements.Should().Be(0);
+        tau.Should().Be(HighPassFilter.DefaultTimeConstantSeconds);
     }
 }

@@ -2,6 +2,7 @@ using AtariDrumSynthDemo2AmigaMod.Audio;
 using AtariDrumSynthDemo2AmigaMod.Classification;
 using AtariDrumSynthDemo2AmigaMod.Output;
 using AtariDrumSynthDemo2AmigaMod.Timeline;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Output;
 
@@ -27,12 +28,12 @@ public sealed class OutputTests : IDisposable
         TimelineCsv.Write(path, steps, 44100);
         var rows = TimelineCsv.Read(path);
 
-        Assert.Equal(3, rows.Count);
-        Assert.Equal(new TimelineRow(0, 9.921015, 2, Math.Round(437517 / 44100.0, 6)), rows[0]);
-        Assert.Equal(3, rows[1].Instrument);
-        Assert.Null(rows[2].Instrument);
-        Assert.Null(rows[2].OnsetSeconds);
-        Assert.Contains("SNARE,Marker,SNARE,HH ACCENT,0.990", File.ReadAllLines(path)[1]);
+        rows.Should().HaveCount(3);
+        rows[0].Should().Be(new TimelineRow(0, 9.921015, 2, Math.Round(437517 / 44100.0, 6)));
+        rows[1].Instrument.Should().Be(3);
+        rows[2].Instrument.Should().BeNull();
+        rows[2].OnsetSeconds.Should().BeNull();
+        File.ReadAllLines(path)[1].Should().Contain("SNARE,Marker,SNARE,HH ACCENT,0.990");
     }
 
     [Fact]
@@ -41,7 +42,9 @@ public sealed class OutputTests : IDisposable
         var path = Path.Combine(_directory, "other.csv");
         File.WriteAllText(path, "a,b\n1,2\n");
 
-        Assert.Throws<InvalidDataException>(() => TimelineCsv.Read(path));
+        var read = () => TimelineCsv.Read(path);
+
+        read.Should().ThrowExactly<InvalidDataException>();
     }
 
     [Fact]
@@ -52,11 +55,11 @@ public sealed class OutputTests : IDisposable
         WavWriter.WriteSigned8(path, [0, 127, -128], 27928);
         var bytes = File.ReadAllBytes(path);
 
-        Assert.Equal("RIFF"u8.ToArray(), bytes[..4]);
-        Assert.Equal(36 + 3, BitConverter.ToInt32(bytes, 4));
-        Assert.Equal(27928, BitConverter.ToInt32(bytes, 24));
-        Assert.Equal(8, BitConverter.ToInt16(bytes, 34));
-        Assert.Equal(new byte[] { 128, 255, 0 }, bytes[44..]);
+        bytes[..4].Should().Equal("RIFF"u8.ToArray());
+        BitConverter.ToInt32(bytes, 4).Should().Be(36 + 3);
+        BitConverter.ToInt32(bytes, 24).Should().Be(27928);
+        BitConverter.ToInt16(bytes, 34).Should().Be(8);
+        bytes[44..].Should().Equal(128, 255, 0);
     }
 
     [Fact]
@@ -67,9 +70,9 @@ public sealed class OutputTests : IDisposable
         WavWriter.WriteFloat16(path, [0.5, -0.5], 44100, channels: 2);
         var bytes = File.ReadAllBytes(path);
 
-        Assert.Equal(2, BitConverter.ToInt16(bytes, 22));
-        Assert.Equal(44100 * 4, BitConverter.ToInt32(bytes, 28));
-        Assert.Equal(16384, BitConverter.ToInt16(bytes, 44));
-        Assert.Equal(-16384, BitConverter.ToInt16(bytes, 46));
+        BitConverter.ToInt16(bytes, 22).Should().Be(2);
+        BitConverter.ToInt32(bytes, 28).Should().Be(44100 * 4);
+        BitConverter.ToInt16(bytes, 44).Should().Be(16384);
+        BitConverter.ToInt16(bytes, 46).Should().Be(-16384);
     }
 }

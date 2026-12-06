@@ -1,5 +1,6 @@
 using AtariDrumSynthDemo2AmigaMod.Audio;
 using AtariDrumSynthDemo2AmigaMod.Classification;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Audio;
 
@@ -15,9 +16,9 @@ public sealed class HitTests
 
         var hit = analyzer.Analyze(2, 0.3);
 
-        Assert.NotNull(hit);
-        Assert.InRange(hit.OnsetIndex, (int) (0.3 * SignalTestData.Rate), (int) (0.3 * SignalTestData.Rate) + 1);
-        Assert.InRange(hit.Length * 1000.0 / SignalTestData.Rate, 25.0, 27.0);
+        hit.Should().NotBeNull();
+        hit!.OnsetIndex.Should().BeInRange((int) (0.3 * SignalTestData.Rate), (int) (0.3 * SignalTestData.Rate) + 1);
+        (hit.Length * 1000.0 / SignalTestData.Rate).Should().BeInRange(25.0, 27.0);
     }
 
     [Fact]
@@ -26,7 +27,7 @@ public sealed class HitTests
         var (_, recorded) = SignalTestData.Record(1.0, [(0.3, 0.03, 65, 0.45)]);
         var analyzer = new HitAnalyzer(new AudioSignal(recorded, SignalTestData.Rate), SignalEnvelope.Create(recorded), Period);
 
-        Assert.Null(analyzer.Analyze(5, 0.6));
+        analyzer.Analyze(5, 0.6).Should().BeNull();
     }
 
     [Fact]
@@ -51,8 +52,8 @@ public sealed class HitTests
         foreach (var (hit, instrument) in analyzed.Skip(16))
         {
             var result = classifier.Classify(hit.Features);
-            Assert.Equal(instrument, result.Instrument);
-            Assert.True(result.Margin < 0.5, $"poměr vzdáleností {result.Margin}");
+            result.Instrument.Should().Be(instrument);
+            result.Margin.Should().BeLessThan(0.5, "poměr vzdáleností k nejbližší a druhé třídě");
         }
     }
 
@@ -60,7 +61,10 @@ public sealed class HitTests
     public void Classifier_RejectsWrongFeatureLength()
     {
         var classifier = InstrumentClassifier.Train([([1.0, 2.0], 0), ([3.0, 4.0], 1)]);
-        Assert.Throws<ArgumentException>(() => classifier.Classify([1.0]));
+
+        var classify = () => classifier.Classify([1.0]);
+
+        classify.Should().ThrowExactly<ArgumentException>();
     }
 
     [Fact]
@@ -71,15 +75,17 @@ public sealed class HitTests
         var a = HitSimilarity.Describe(recorded, onset, SignalTestData.Rate);
         var doubled = HitSimilarity.Describe(recorded.Select(value => value * 2).ToArray(), onset, SignalTestData.Rate);
 
-        Assert.Equal(0, HitSimilarity.SpectralDifferenceDb(a, a), 9);
-        Assert.Equal(1, HitSimilarity.EnvelopeCorrelation(a, a), 9);
-        Assert.Equal(20 * Math.Log10(2), HitSimilarity.SpectralDifferenceDb(a, doubled), 3);
-        Assert.Equal(1, HitSimilarity.EnvelopeCorrelation(a, doubled), 9);
+        HitSimilarity.SpectralDifferenceDb(a, a).Should().BeApproximately(0, 1e-9);
+        HitSimilarity.EnvelopeCorrelation(a, a).Should().BeApproximately(1, 1e-9);
+        HitSimilarity.SpectralDifferenceDb(a, doubled).Should().BeApproximately(20 * Math.Log10(2), 1e-3);
+        HitSimilarity.EnvelopeCorrelation(a, doubled).Should().BeApproximately(1, 1e-9);
     }
 
     [Fact]
     public void HitSimilarity_ThrowsAtRecordingEdge()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => HitSimilarity.Describe(new double[1000], 10, SignalTestData.Rate));
+        var describe = () => HitSimilarity.Describe(new double[1000], 10, SignalTestData.Rate);
+
+        describe.Should().ThrowExactly<ArgumentOutOfRangeException>();
     }
 }

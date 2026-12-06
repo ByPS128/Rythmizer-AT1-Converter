@@ -1,4 +1,5 @@
 using AtariDrumSynthDemo2AmigaMod.Video;
+using FluentAssertions;
 
 namespace AtariDrumSynthDemo2AmigaMod.Tests.Video;
 
@@ -39,46 +40,51 @@ public sealed class StepCounterOcrTests
     [InlineData(9)]
     public void RecognizeDigit_ReadsEveryRomGlyph(int digit)
     {
-        Assert.Equal(digit, StepCounterOcr.RecognizeDigit(RenderDigit(digit)));
+        StepCounterOcr.RecognizeDigit(RenderDigit(digit)).Should().Be(digit);
     }
 
     [Fact]
     public void RecognizeDigit_ToleratesTwoCompressionErrors()
     {
-        Assert.Equal(8, StepCounterOcr.RecognizeDigit(RenderDigit(8, 0, 63)));
+        StepCounterOcr.RecognizeDigit(RenderDigit(8, 0, 63)).Should().Be(8);
     }
 
     [Fact]
     public void RecognizeDigit_RejectsBlankCell()
     {
         // Titulní obrazovka: v místě počítadla je tma, žádná číslice.
-        Assert.Equal(-1, StepCounterOcr.RecognizeDigit(new byte[64]));
+        StepCounterOcr.RecognizeDigit(new byte[64]).Should().Be(-1);
     }
 
     [Fact]
     public void RecognizeDigit_RejectsCellFarFromAnyDigit()
     {
         var noisy = RenderDigit(1, 0, 1, 2, 3, 4, 5, 6, 7, 56, 57, 58, 59);
-        Assert.Equal(-1, StepCounterOcr.RecognizeDigit(noisy));
+
+        StepCounterOcr.RecognizeDigit(noisy).Should().Be(-1);
     }
 
     [Fact]
     public void RecognizeDigit_ThrowsOnWrongCellSize()
     {
-        Assert.Throws<ArgumentException>(() => StepCounterOcr.RecognizeDigit(new byte[63]));
+        var recognize = () => StepCounterOcr.RecognizeDigit(new byte[63]);
+
+        recognize.Should().ThrowExactly<ArgumentException>();
     }
 
     [Fact]
     public void ReadNumber_ComposesDigitsLeftToRight()
     {
         var cells = new[] { RenderDigit(0), RenderDigit(1), RenderDigit(0), RenderDigit(4), RenderDigit(7) };
-        Assert.Equal(1047, StepCounterOcr.ReadNumber(cells));
+
+        StepCounterOcr.ReadNumber(cells).Should().Be(1047);
     }
 
     [Fact]
     public void ReadNumber_ReturnsNullWhenAnyCellIsNotDigit()
     {
         var cells = new[] { RenderDigit(0), new byte[64], RenderDigit(0), RenderDigit(0), RenderDigit(1) };
-        Assert.Null(StepCounterOcr.ReadNumber(cells));
+
+        StepCounterOcr.ReadNumber(cells).Should().BeNull();
     }
 }
