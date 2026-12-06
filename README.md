@@ -56,10 +56,11 @@ a pravém kanálu.
 
 ## Známé rozdíly přehrávačů (vlastnosti přehrávačů, ne MODu)
 
-- **ModPlayer** počítá délku tiku `SampleRate / (BPM * 2 / 5)` celočíselně: při BPM 157 hraje o 1,27 % pomaleji.
-  Vzorky hraje o 1,01 % pomaleji (konstanta 7 027 730,74 místo PAL 7 093 789,2 a oříznutí kroku na celé číslo).
-  V režimu `StereoPan` s hodnotou pod 100 smíchá kanály celé do sebe (`_stereoPanValue / 100 + 1` celočíselně), stereo
-  tam zní mono; v režimu `Stereo` je poloha přesná.
+- **ModPlayer** (od opravy v [PR 1](https://github.com/ByPS128/ModPlayer/pull/1)): tempo počítá jako 2,5 / BPM s bez
+  kvantování časovače CIA, proti ProTrackeru +0,0075 % (za píseň asi +27 ms proti originálu). Krok ve vzorku ořezává
+  na celé číslo (10 bitů zlomku), vzorky periody 127 proto hrají o 0,076 % pomaleji. `StereoPan` je oddělení kanálů
+  0 až 100 (100 = plné stereo Amigy jako režim `Stereo`). Starší verze ModPlayeru hrála o 1,27 % pomaleji, vzorky
+  o 1,01 % pomaleji a `StereoPan` pod 100 dávala mono.
 - **libopenmpt** (přes ffmpeg) ve výchozím nastavení stereo MODu zúží; polohy drží, jen užší.
 
 ## Projekty
@@ -67,7 +68,7 @@ a pravém kanálu.
 | Projekt | Obsah |
 |---|---|
 | `AtariDrumSynthDemo2AmigaMod` | převod (Video, Timeline, Audio, Classification, Samples, Mod, Output) |
-| `AtariDrumSynthDemo2AmigaMod.Verify` | ověření renderem přes libopenmpt a ModPlayer (ProjectReference `..\..\ModPlayer\src\ModPlayer\ModPlayer.csproj`) |
+| `AtariDrumSynthDemo2AmigaMod.Verify` | ověření renderem přes libopenmpt a ModPlayer (ProjectReference `..\..\ModPlayer\src\ModPlayer\ModPlayer.csproj`, sousední repo `..\ModPlayer`) |
 | `AtariDrumSynthDemo2AmigaMod.Tests` | unit testy (xUnit): `dotnet test AtariDrumSynthDemo2AmigaMod.Tests` |
 
 ## Zdroje

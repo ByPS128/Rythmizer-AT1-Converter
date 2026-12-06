@@ -48,9 +48,9 @@ s vyextrahovanými vzorky, který zní stejně jako Atari demo. Ověřit přehr�
 
 - Prototyp (Python, libopenmpt přes ffmpeg): obálky úderů korelují s originálem stejně jako údery originálu mezi
   sebou; spektrum se liší o 2,2–4,4 dB (údery originálu mezi sebou 1,7–4,1 dB); časování ±3 ms.
-- ModPlayer (Petrův): tick = `SampleRate / (BPM * 2 / 5)` celočíselně → při BPM 157 hraje o 1,27 % pomaleji;
-  `Period2Frequency` používá 7 027 730,74 místo PAL 7 093 789,2 → výška o 0,93 % nižší. MOD se tomu nepřizpůsobuje,
-  ověření to zohlední (porovnání po jednotlivých krocích).
+- ModPlayer (Petrův): MOD se přehrávači nepřizpůsobuje, ověření porovnává po jednotlivých krocích, takže odchylku tempa
+  i rychlosti vzorků jen změří. Před opravou (commit `d7e3586`) hrál o 1,27 % pomaleji a vzorky o 1,01 % pomaleji;
+  s opravou z PR 1 (commit `3024dec`) tempo +0,023 % a vzorky +0,06 % (podrobně sekce Nálezy v ModPlayeru).
 
 ## Struktura řešení (dodáno 6. 12. 2026)
 
@@ -71,8 +71,8 @@ s vyextrahovanými vzorky, který zní stejně jako Atari demo. Ověřit přehr�
 Petr 6. 12. 2026: R1 ano, R2 ano, R3 ano. Navíc (oprava mé chyby): mono verze hrála jen v kanálu 1 = jen vlevo;
 mono teď hraje každý úder uprostřed (kanál 1 i 2 na 45). Rychlost a BPM jsou v kanálech 3 a 4.
 Tomy mimo přechod: poloha ±0,6 (ne krajní), jako na skutečné soupravě; konstanta `StereoPlanner.KitTomPan`.
-ModPlayer v režimu StereoPan s hodnotou < 100 míchá kanály celé do sebe (`_stereoPanValue / 100 + 1` celočíselně = 1),
-stereo v něm tedy zní mono; ověření hraje ModPlayer v režimu Stereo. Jen nahlásit, ModPlayer neměnit.
+ModPlayer: ověření hraje režim Stereo (plné stereo Amigy). StereoPan před opravou při hodnotě < 100 smíchal kanály
+do mona (nález M3); od PR 1 je hodnota oddělení kanálů 0–100 a 100 je totéž co režim Stereo.
 
 Petrovo zadání: groove z obou reproduktorů stejně; v bubenických přechodech údery střídavě doleva a doprava;
 při salvách přechodů postupný přejezd zprava doleva, příště zleva doprava.
@@ -84,27 +84,38 @@ přesunou do kanálů 3 a 4.
 Navržený algoritmus: přechod = ≥ 3 kroky za sebou jen ze SN, T1–T3, CL bez pauzy; salva = v přechodu ≥ 4× stejný
 úder → přejezd přes celou šířku, směr se střídá od salvy k salvě; přechod bez salvy → střídavě L/P; ostatní střed.
 
-Otevřené: R1 (mono zůstane, stereo jako druhý soubor `rythmizer-demo-stereo.mod`, doporučeno), R2 (střed 45 + 45
-= stejný výkon jako 64 z jedné strany, doporučeno), R3 (osamocené tomy na pevné místo jako na soupravě: T1 vlevo,
-T2 střed, T3 vpravo; můj návrh navíc).
+Schváleno (Petr, R1–R3): R1 mono zůstane, stereo jako druhý soubor `rythmizer-demo-stereo.mod`; R2 střed 45 + 45
+= stejný výkon jako 64 z jedné strany; R3 osamocené tomy na pevné místo jako na soupravě: T1 vlevo, T2 střed,
+T3 vpravo.
 
-## Nálezy v ModPlayeru: držet, konfrontovat s opravenou verzí až na Petrův pokyn
+## Nálezy v ModPlayeru: ověřeno proti opravě z PR 1
 
-Petr 6. 12. 2026: ModPlayer se opravuje v jiném vlákně; nálezy podržet a po jeho pokynu je ověřit proti nové verzi
-(znovu pustit `AtariDrumSynthDemo2AmigaMod.Verify` a přečíst ModPlay.cs / ModPlay.SupportMethods.cs z `origin/main`).
-Stav kódu, ze kterého nálezy jsou: commit `d7e3586`.
+Nálezy pocházejí z commitu `d7e3586` (main). Petr 6. 12. 2026 po opravě: ověřit proti nové verzi. Měřeno proti
+větvi `fix/crashes-and-playback-accuracy`, commit `3024dec` (PR https://github.com/ByPS128/ModPlayer/pull/1, v době
+měření otevřený draft), worktree `C:\repo\github\ByPS\ModPlayer-worktrees\crashes-and-playback-accuracy`; ověřovák
+renderoval ModPlayer v režimu Stereo. PR je mergnutý (`ed0d5ad`); ověřovák zase odkazuje na hlavní checkout
+`C:\repo\github\ByPS\ModPlayer` (main `2f992d0`, proti `3024dec` změněný jen `Program.cs`, který ověřovák nepoužívá),
+výsledky se nezměnily. Podrobnosti oprav: ModPlayer `docs/ADR/adr_2026_12_06_PR1_opravy-padu-a-presnosti.md`,
+zbylé odchylky: ModPlayer `docs/plans/odlozene-nalezy-prehravace.md` (body 12 a 13).
 
-- M1: `ModPlay.Read`: `samplesPerBeat = SampleRate / (_beatsPerMinute * 2 / 5)` celočíselně → při BPM 157 řádek
-  112,857 ms místo 111,457 ms (+1,27 %). Ověřeno renderem.
-- M2: `Period2Frequency` = 7027730,742134 / (2·perioda) místo PAL 7093789,2 a `deltapos` oříznutý na int → vzorky
-  o 1,01 % pomalejší (perioda 127: 27 648,6 Hz místo 27 928,3 Hz). Ověřeno renderem (měřítko proti vzorku z MODu).
-- M3: StereoPan: `rightSample / (_stereoPanValue / 100 + 1)` celočíselně → při hodnotě < 100 dělí 1, kanály se smíchají
-  celé, stereo zní mono. Odvozeno z kódu; Program.cs volá `SetStereoPan(50)`.
-- M4: `WriteWaveData`: `SampleRate * milliseconds * bufferBytesPerPosition` v int přeteče pro 2 min (44100 · 120000) →
-  záporný počet bajtů, smyčka nezapíše nic. Odvozeno z kódu, nespuštěno.
-- M5 (drobnost): `SetMasterVolume`: `vol -= 255 - 1` → záporné vzorky posunuté o +2 (−1 → +1). Odvozeno z kódu.
+| # | Původní nález (`d7e3586`) | Stav na `3024dec` | Naměřeno / doloženo |
+|---|---|---|---|
+| M1 | `ModPlay.Read`: tick `SampleRate / (BPM * 2 / 5)` celočíselně, řádek 112,857 ms (+1,27 %) | **opraveno** (`NextTickSamples`: 2,5 / BPM s, zlomek do dalšího ticku) | Verify: řádek 111,465 ms, tempo +0,023 % proti kroku originálu, za píseň +27 ms; zbývá jen nemodelované kvantování časovače CIA (+0,0075 % proti ProTrackeru, jejich bod 13) |
+| M2 | `Period2Frequency` s 7 027 730,74 a ořez `deltapos`: vzorky o 1,01 % pomalejší | **opraveno** (hodiny PAL 7 093 789,2 Hz); ořez `deltapos` trvá (jejich bod 12) | Verify: vzorky o +0,06 % déle; výpočet +0,076 % (27 907,0 Hz místo 27 928,3 Hz); libopenmpt ve stejném měření −0,06 %, rozdíl je v šumu měření |
+| M3 | StereoPan: `/ (_stereoPanValue / 100 + 1)` celočíselně, pod 100 mono | **opraveno** | kód: oddělení 0–100, přimíchá (100 − hodnota) / 200 protějšího, hodnota omezená na 0–100; Verify StereoPan nerenderuje (režim Stereo beze změny: poloha 174 úderů přesně, šířka 100 %) |
+| M4 | `WriteWaveData` přeteče int pro 2 min | **opraveno** | kód: výpočet v `long`, frekvence · ms / 1000 · bajty na snímek; test ModPlayeru `WriteWaveDataTests` (nespouštěl jsem) |
+| M5 | `SetMasterVolume`: `vol -= 255 - 1` | **opraveno** | kód: `vol -= 256`; test ModPlayeru `VolumeTableTests` (nespouštěl jsem) |
+
+Navíc v opravě: `Read()` nepíše tečky do konzole; ověřovák proto už konzoli při renderu neodpojuje. Nový nález
+z měření není (všechny hodnoty v šumu kolem předpovědi).
+
+R8 (hlídat u ModPlayeru tempo a rychlost vzorků mezemi jako u libopenmpt) a R9 (renderovat i StereoPan) Petr
+zamítl: měřítkem je standard ProTracker M.K. se 4 kanály (v ověření ho zastupuje libopenmpt); ModPlayer je zdroj
+know-how a odkazů na zdroje, ne cílový přehrávač. V ověřováku zůstává jen jako druhý přehrávač bez vlastních mezí
+tempa a výšky.
 
 ## Co se nedělá
 
 - `Program2.cs` zůstává beze změny (mrtvý kód, Petr si nepamatuje proč tam je).
-- ModPlayer se nemění (odchylky jen nahlásit).
+- ModPlayer se z tohoto projektu nemění; opravy jdou v jeho repu (PR 1), zbylé odchylky jsou tam v odložených
+  nálezech 12 a 13.

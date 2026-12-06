@@ -239,7 +239,7 @@ internal static class RenderComparer
     }
 
     /// <summary>
-    ///     Mřížka řádků renderu. Přehrávač může hrát o procenta jiným tempem (ModPlayer o 1,27 %), takže za stovky
+    ///     Mřížka řádků renderu. Přehrávač může hrát o procenta jiným tempem (ModPlayer před opravou v PR 1 o 1,27 %), takže za stovky
     ///     kroků by přiřazení k řádkům ujelo; proložení se proto rozšiřuje postupně (16, 32, 64 … kroků).
     /// </summary>
     internal static (double RowSeconds, double OffsetSeconds) FitRenderGrid(IReadOnlyList<double> onsets, double nominalRowSeconds, int stepCount, int firstPlayedStep)

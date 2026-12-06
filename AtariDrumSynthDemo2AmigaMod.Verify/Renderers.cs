@@ -43,9 +43,8 @@ internal sealed class OpenMptRenderer(string ffmpegPath) : IModRenderer
 
 /// <summary>
 ///     Petrův ModPlayer (C:\repo\github\ByPS\ModPlayer) jako knihovna: ModPlay.Read() plní buffer stejně, jako když
-///     hraje přes NAudio. Read() při každém volání píše do konzole tečku, proto se konzole po dobu renderu odpojí.
-///     Režim Stereo (kanály 1 a 4 vlevo, 2 a 3 vpravo jako Amiga); StereoPan s hodnotou pod 100 by kanály celé smíchal
-///     do sebe (celočíselné dělení _stereoPanValue / 100 + 1 = 1) a stereo by zaniklo.
+///     hraje přes NAudio. Režim Stereo je plné stereo Amigy (kanály 1 a 4 vlevo, 2 a 3 vpravo), stejné jako StereoPan
+///     s oddělením 100; ověřuje se tak přesná poloha úderů.
 /// </summary>
 internal sealed class ModPlayerRenderer : IModRenderer
 {
@@ -61,29 +60,20 @@ internal sealed class ModPlayerRenderer : IModRenderer
         var right = new double[total];
         var buffer = new byte[4410 * 4];
         var written = 0;
-        var console = Console.Out;
-        Console.SetOut(TextWriter.Null);
-        try
+        while (written < total)
         {
-            while (written < total)
+            var bytes = player.Read(buffer, 0, buffer.Length);
+            if (bytes <= 0)
             {
-                var bytes = player.Read(buffer, 0, buffer.Length);
-                if (bytes <= 0)
-                {
-                    break;
-                }
-
-                for (var i = 0; i + 3 < bytes && written < total; i += 4)
-                {
-                    left[written] = BitConverter.ToInt16(buffer, i) / 32768.0;
-                    right[written] = BitConverter.ToInt16(buffer, i + 2) / 32768.0;
-                    written++;
-                }
+                break;
             }
-        }
-        finally
-        {
-            Console.SetOut(console);
+
+            for (var i = 0; i + 3 < bytes && written < total; i += 4)
+            {
+                left[written] = BitConverter.ToInt16(buffer, i) / 32768.0;
+                right[written] = BitConverter.ToInt16(buffer, i + 2) / 32768.0;
+                written++;
+            }
         }
 
         return new StereoRender(left, right);
