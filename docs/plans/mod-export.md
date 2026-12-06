@@ -88,6 +88,14 @@ Schváleno (Petr, R1–R3): R1 mono zůstane, stereo jako druhý soubor `rythmiz
 = stejný výkon jako 64 z jedné strany; R3 osamocené tomy na pevné místo jako na soupravě: T1 vlevo, T2 střed,
 T3 vpravo.
 
+Změna (Petr, 6. 12. 2026 po poslechu: „to plynulé přecházení zleva doprava a vice versa není vůbec pěkné“,
+„vše jde na střed, jen bubny kromě BassDrumu jsou cik cak, když jsou v kadenční salvě“): přejezd, střídání ostatních
+úderů přechodu a tomy na místě soupravy (R3) zrušeny. Salva = aspoň 3 kroky za sebou jen ze SNARE a TOM 1–3, bubny
+se v ní smějí měnit; liché údery zcela vlevo, sudé zcela vpravo, další salva naopak. Vše ostatní včetně BASS DRUM
+a CLAPS uprostřed. Hranice 3 kroky je převzatá z dřívějšího pravidla přechodu: v demu je 157× samotný buben
+a 28× dvojice, ty zůstanou uprostřed (Petr R16: ponechat). Pravidla jsou definice `Program.Stereo` v `Program.cs`
+(typ `StereoRules`), kterou jde změnit a přeložit bez zásahu do plánovače (Petr R17).
+
 ## Nálezy v ModPlayeru: ověřeno proti opravě z PR 1
 
 Nálezy pocházejí z commitu `d7e3586` (main). Petr 6. 12. 2026 po opravě: ověřit proti nové verzi. Měřeno proti

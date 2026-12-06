@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using AtariDrumSynthDemo2AmigaMod.Atari;
 using AtariDrumSynthDemo2AmigaMod.Audio;
 using AtariDrumSynthDemo2AmigaMod.Mod;
 using AtariDrumSynthDemo2AmigaMod.Output;
@@ -9,22 +11,53 @@ using AtariDrumSynthDemo2AmigaMod.Video;
 namespace AtariDrumSynthDemo2AmigaMod.Conversion;
 
 /// <summary>
-///     Celý převod: video → kroky a značky → zvuk (mřížka kroků, údery, klasifikace) → vzorky → MOD.
-///     Podrobnosti a naměřené hodnoty jsou v docs/plans/mod-export.md.
+///     Převod na MOD ze dvou vstupů. Oba dodají kroky s nástrojem a úderem ve zvuku, zvuk a délku kroku; vzorky,
+///     MOD mono a stereo a osu kroků pak vyrobí společné <see cref="Finish" />.
+///     <list type="bullet">
+///         <item>Video: kroky a značky z obrazu, mřížka a údery ze zvuku (docs/plans/mod-export.md).</item>
+///         <item>XEX: data dema z kódu programu, zvuk a začátky kroků z emulátoru 6502 + POKEY (docs/plans/xex-input.md).</item>
+///     </list>
 /// </summary>
 internal static class ConversionPipeline
 {
     public const int AudioSampleRate = 44100;
-    public const string ModFileName = "rythmizer-demo.mod";
-    public const string TimelineFileName = "timeline.csv";
     public const string ModTitle = "Rythmizer demo";
 
-    public static int Run(ConversionOptions options, TextWriter log)
+    /// <summary>Rozmazání hrany zvuku dolní propustí POKEY (půl délky filtru 0,73 ms) s rezervou.</summary>
+    private const double RestCheckMarginSeconds = 0.001;
+
+    private const double SilenceTolerance = 1e-4;
+
+    public static string ModFileName(InputKind input) => $"rythmizer-demo-{ConversionOptions.Suffix(input)}.mod";
+
+    public static string StereoModFileName(InputKind input) => $"rythmizer-demo-{ConversionOptions.Suffix(input)}-stereo.mod";
+
+    public static string TimelineFileName(InputKind input) => $"timeline-{ConversionOptions.Suffix(input)}.csv";
+
+    public static string SamplesDirectoryName(InputKind input) => $"samples-{ConversionOptions.Suffix(input)}";
+
+    /// <summary>Co dodá vstup: kroky, zvuk, inverze horní propusti pro vzorky (1 = žádná) a průměrná délka kroku.</summary>
+    private sealed record InputResult(IReadOnlyList<StepDecision> Steps, AudioSignal Audio, double Alpha, double StepSeconds);
+
+    /// <param name="stereo">Pravidla stereo verze (definice v Program.cs).</param>
+    public static int Run(ConversionOptions options, StereoRules stereo, TextWriter log)
+    {
+        var input = options.Input ?? throw new ArgumentException("Není zadaný vstup (--input video|xex).");
+        stereo.Validate();
+        Directory.CreateDirectory(options.OutputDirectory);
+        var result = input switch
+        {
+            InputKind.Video => FromVideo(options, log),
+            InputKind.Xex => FromXex(options, log),
+            _ => throw new ArgumentOutOfRangeException(nameof(options))
+        };
+        Finish(result, input, options, stereo, log);
+        return 0;
+    }
+
+    private static InputResult FromVideo(ConversionOptions options, TextWriter log)
     {
         var culture = CultureInfo.InvariantCulture;
-        Directory.CreateDirectory(options.OutputDirectory);
-        var period = ProTracker.PeriodOf(options.Note);
-
         log.WriteLine($"1/6 Čtu snímky videa {options.VideoPath} ...");
         var video = VideoAnalyzer.Analyze(options.VideoPath);
         log.WriteLine(string.Create(culture, $"    {video.Frames.Count} snímků, {video.FramesPerSecond:F4} fps"));
@@ -40,7 +73,6 @@ internal static class ConversionPipeline
         var audio = FfmpegAudioDecoder.DecodeMono(options.VideoPath, AudioSampleRate, options.FfmpegPath);
         var envelope = SignalEnvelope.Create(audio.Samples);
         var (tau, tauMeasurements) = HighPassFilter.EstimateTimeConstant(audio, envelope);
-        var alpha = HighPassFilter.Alpha(tau, AudioSampleRate);
         log.WriteLine(string.Create(culture, $"    {audio.DurationSeconds:F2} s zvuku, horní propust záznamu τ = {tau * 1000:F1} ms (z {tauMeasurements} úseků ticha)"));
         var videoStepZero = timeline.FirstStepFrame / video.FramesPerSecond;
         var onsets = OnsetDetector.FindCleanOnsets(envelope, AudioSampleRate, audio.ToIndex(Math.Max(0, videoStepZero - 0.5)));
@@ -51,15 +83,109 @@ internal static class ConversionPipeline
         log.WriteLine("4/6 Určuji nástroj v každém kroku ...");
         var analyzer = new HitAnalyzer(audio, envelope, grid.PeriodSeconds);
         var decision = StepDecider.Decide(timeline, grid, analyzer);
-        ReportDecisions(decision, log);
+        ReportVideoDecisions(decision, log);
+        return new InputResult(decision.Steps, audio, HighPassFilter.Alpha(tau, AudioSampleRate), grid.PeriodSeconds);
+    }
 
+    private static InputResult FromXex(ConversionOptions options, TextWriter log)
+    {
+        var culture = CultureInfo.InvariantCulture;
+        log.WriteLine($"1/6 Čtu program {options.XexPath} ...");
+        if (!File.Exists(options.XexPath))
+        {
+            throw new FileNotFoundException("Program Rythmizer (XEX) neexistuje.", options.XexPath);
+        }
+
+        var image = RythmizerUnpacker.Unpack(XexFile.Parse(File.ReadAllBytes(options.XexPath)));
+        log.WriteLine($"    bootovací obraz na ${image.BootLoadAddress:X4}, {image.Records.Count} záznamů zavaděče, start programu ${image.EntryAddress:X4}");
+
+        log.WriteLine("2/6 Hledám v kódu demo a nástroje ...");
+        var program = RythmizerAnalyzer.Analyze(image);
+        var rests = program.DemoSteps.Count(step => step is null);
+        log.WriteLine(string.Create(culture,
+            $"    demo na ${program.DemoAddress:X4}: {program.DemoSteps.Count} kroků (pauz {rests}), tempo {program.DemoTempo}, výška snare {program.DemoSnarePitch}, tón snare ${program.DemoSnareTone:X2}"));
+        log.WriteLine("    " + string.Join(", ", program.InstrumentByKey.OrderBy(pair => pair.Value ?? 99)
+            .Select(pair => $"${pair.Key:X2}={(pair.Value is { } row ? RythmizerScreen.RowNames[row] : RythmizerScreen.RowNames[RythmizerScreen.SkipRow])}")));
+
+        log.WriteLine("3/6 Přehrávám demo v emulátoru 6502 + POKEY ...");
+        var watch = Stopwatch.StartNew();
+        var render = RythmizerDemoRenderer.Render(image, program, AudioSampleRate);
+        var starts = render.StepStartSeconds;
+        var steps = Enumerable.Range(0, starts.Length).Select(k => (double) k).ToList();
+        var (period, _) = LinearFit.Fit(steps, starts.ToList());
+        var durations = starts.Zip(starts.Skip(1).Append(render.EndSeconds), (a, b) => b - a).ToArray();
+        log.WriteLine(string.Create(culture,
+            $"    {render.EndSeconds - starts[0]:F2} s dema za {watch.Elapsed.TotalSeconds:F1} s, krok {period * 1000:F4} ms (jednotlivé kroky {durations.Min() * 1000:F2}–{durations.Max() * 1000:F2} ms podle nástroje)"));
+        if (render.UsedUnsupportedPokeyFeature)
+        {
+            log.WriteLine("    POZOR: program zapnul spojení kanálů nebo horní propust POKEY, které emulace neumí.");
+        }
+
+        log.WriteLine("4/6 Hledám údery ve zvuku emulace ...");
+        var audio = new AudioSignal(render.Audio.Select(value => (double) value).ToArray(), AudioSampleRate);
+        var envelope = SignalEnvelope.Create(audio.Samples);
+        var analyzer = new HitAnalyzer(audio, envelope, durations.Min());
+        var decisions = new List<StepDecision>();
+        var warnings = new List<string>();
+        for (var k = 0; k < starts.Length; k++)
+        {
+            // Začátky kroků jsou přesné, takže pauza se ověří přímo: od 1 ms po začátku do 1 ms před dalším krokem
+            // musí být ticho (dolní propust POKEY rozmaže hranu zvuku o 0,73 ms na obě strany). Rozbor úderu (okno od
+            // 2 ms před začátkem kvůli nepřesné mřížce videa) se pouští jen na kroky s nástrojem.
+            var instrument = program.DemoSteps[k];
+            Hit? hit = null;
+            if (instrument is null)
+            {
+                if (!IsSilent(audio, starts[k] + RestCheckMarginSeconds, durations[k] - 2 * RestCheckMarginSeconds))
+                {
+                    warnings.Add($"Krok {k}: pauza, ale zvuk hraje.");
+                }
+            }
+            else if ((hit = analyzer.Analyze(k, starts[k])) is null)
+            {
+                warnings.Add($"Krok {k}: {RythmizerScreen.RowNames[instrument.Value]}, ale ve zvuku ticho.");
+            }
+
+            decisions.Add(new StepDecision(k, starts[k], instrument, DecisionSource.Program, null, null, hit));
+        }
+
+        log.WriteLine($"    {decisions.Count(step => step.Hit is not null)} úderů, pauz {decisions.Count(step => step.Hit is null)}");
+        foreach (var warning in warnings.Take(10))
+        {
+            log.WriteLine($"    POZOR: {warning}");
+        }
+
+        // Výstup POKEY v emulaci nemá horní propust, vzorky se proto neinvertují (α = 1).
+        return new InputResult(decisions, audio, 1.0, period);
+    }
+
+    /// <summary>Výstup POKEY v tichu je přesně 0 (všechny hlasitosti 0); povolený je jen šum zaokrouhlení filtru.</summary>
+    internal static bool IsSilent(AudioSignal audio, double fromSeconds, double lengthSeconds)
+    {
+        var from = Math.Max(0, audio.ToIndex(fromSeconds));
+        var to = Math.Min(audio.Samples.Length, audio.ToIndex(fromSeconds + lengthSeconds));
+        for (var i = from; i < to; i++)
+        {
+            if (Math.Abs(audio.Samples[i]) > SilenceTolerance)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void Finish(InputResult result, InputKind input, ConversionOptions options, StereoRules stereo, TextWriter log)
+    {
+        var culture = CultureInfo.InvariantCulture;
+        var period = ProTracker.PeriodOf(options.Note);
         log.WriteLine($"5/6 Vybírám a vyřezávám vzorky (nota {options.Note}, perioda {period}) ...");
-        var extracted = SampleExtractor.Extract(audio, decision.Steps, alpha);
+        var extracted = SampleExtractor.Extract(result.Audio, result.Steps, result.Alpha);
         var targetRate = ProTracker.SampleRateForPeriod(period);
         var resampled = extracted.Select(sample => KaiserResampler.Resample(sample.Data, sample.SampleRate, targetRate)).ToList();
         var scale = SampleQuantizer.CommonScale(resampled);
         var modSamples = new List<ModSample>();
-        var samplesDirectory = Path.Combine(options.OutputDirectory, "samples");
+        var samplesDirectory = Path.Combine(options.OutputDirectory, SamplesDirectoryName(input));
         Directory.CreateDirectory(samplesDirectory);
         for (var i = 0; i < extracted.Count; i++)
         {
@@ -72,27 +198,24 @@ internal static class ConversionPipeline
         }
 
         log.WriteLine("6/6 Sestavuji MOD ...");
-        var (speed, bpm, rowSeconds) = ProTracker.ChooseTempo(grid.PeriodSeconds);
+        var (speed, bpm, rowSeconds) = ProTracker.ChooseTempo(result.StepSeconds);
         var sampleIndex = extracted.Select((sample, index) => (sample.Instrument, index)).ToDictionary(item => item.Instrument, item => item.index);
-        var stepInstruments = decision.Steps.Select(step => step.Instrument is { } instrument ? (int?) sampleIndex[instrument] : null).ToList();
-        var monoPath = WriteModule(new SongDescription(ModTitle, modSamples, stepInstruments, period, speed, bpm), options.OutputDirectory, ModFileName);
-        var pans = StereoPlanner.Plan(decision.Steps.Select(step => step.Instrument).ToList());
+        var stepInstruments = result.Steps.Select(step => step.Instrument is { } instrument ? (int?) sampleIndex[instrument] : null).ToList();
+        var monoPath = WriteModule(new SongDescription(ModTitle, modSamples, stepInstruments, period, speed, bpm), options.OutputDirectory, ModFileName(input));
+        var pans = StereoPlanner.Plan(result.Steps.Select(step => step.Instrument).ToList(), stereo);
         var stereoPath = WriteModule(
             new SongDescription(ModTitle, modSamples, stepInstruments, period, speed, bpm, pans.Select(pan => pan?.Position ?? 0).ToList()),
             options.OutputDirectory,
-            StereoModFileName);
+            StereoModFileName(input));
 
-        TimelineCsv.Write(Path.Combine(options.OutputDirectory, TimelineFileName), decision.Steps, AudioSampleRate);
-        var drift = (rowSeconds - grid.PeriodSeconds) * (decision.Steps.Count - 1) * 1000;
+        TimelineCsv.Write(Path.Combine(options.OutputDirectory, TimelineFileName(input)), result.Steps, AudioSampleRate);
+        var drift = (rowSeconds - result.StepSeconds) * (result.Steps.Count - 1) * 1000;
         log.WriteLine(string.Create(culture,
-            $"    rychlost {speed}, BPM {bpm}: řádek {rowSeconds * 1000:F3} ms ({(rowSeconds / grid.PeriodSeconds - 1) * 100:+0.000;-0.000} %, za celou píseň {drift:+0.0;-0.0} ms)"));
+            $"    rychlost {speed}, BPM {bpm}: řádek {rowSeconds * 1000:F3} ms ({(rowSeconds / result.StepSeconds - 1) * 100:+0.000;-0.000} %, za celou píseň {drift:+0.0;-0.0} ms)"));
         log.WriteLine($"    mono (každý úder uprostřed) → {monoPath}");
         log.WriteLine($"    stereo → {stereoPath}");
         ReportStereo(pans, log);
-        return 0;
     }
-
-    public const string StereoModFileName = "rythmizer-demo-stereo.mod";
 
     private static string WriteModule(SongDescription song, string directory, string fileName)
     {
@@ -107,14 +230,12 @@ internal static class ConversionPipeline
     {
         var played = pans.Where(pan => pan is not null).Select(pan => pan!.Value).ToList();
 
-        // Každá salva začíná na jedné krajní poloze a končí na druhé.
-        var salvos = played.Count(pan => pan.Role == PanRole.Salvo && Math.Abs(pan.Position) == 1) / 2;
-
-        log.WriteLine($"    stereo: uprostřed (rytmus) {played.Count(pan => pan.Role == PanRole.Groove)} úderů, salvy s přejezdem {salvos} ({played.Count(pan => pan.Role == PanRole.Salvo)} úderů), " +
-                      $"střídavě vlevo/vpravo {played.Count(pan => pan.Role == PanRole.Alternate)}, tomy na místě soupravy {played.Count(pan => pan.Role == PanRole.KitTom)}");
+        // Salva bubnů je souvislá řada kroků s rolí Salvo (pauza nebo jiný nástroj ji ukončí).
+        var salvos = Enumerable.Range(0, pans.Count).Count(i => pans[i]?.Role == PanRole.Salvo && (i == 0 || pans[i - 1]?.Role != PanRole.Salvo));
+        log.WriteLine($"    stereo: uprostřed {played.Count(pan => pan.Role == PanRole.Groove)} úderů, salvy bubnů střídavě vlevo/vpravo {salvos} ({played.Count(pan => pan.Role == PanRole.Salvo)} úderů)");
     }
 
-    private static void ReportDecisions(DecisionResult decision, TextWriter log)
+    private static void ReportVideoDecisions(DecisionResult decision, TextWriter log)
     {
         var steps = decision.Steps;
         log.WriteLine($"    podle značky {steps.Count(s => s.Source == DecisionSource.Marker)}, podle zvuku {steps.Count(s => s.Source == DecisionSource.Audio)}, ticho {steps.Count(s => s.Source == DecisionSource.Silence)}");

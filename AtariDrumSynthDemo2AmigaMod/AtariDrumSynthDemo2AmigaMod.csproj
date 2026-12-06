@@ -15,10 +15,15 @@
     <ItemGroup>
       <InternalsVisibleTo Include="AtariDrumSynthDemo2AmigaMod.Tests" />
       <InternalsVisibleTo Include="AtariDrumSynthDemo2AmigaMod.Verify" />
+      <!-- NSubstitute vytváří náhrady interních rozhraní (IBus) v tomto dynamickém sestavení. -->
+      <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
     </ItemGroup>
 
     <ItemGroup>
       <None Update="Resources\demo-song.mp4">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Update="Resources\rythmizer-at1-v2.xex">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
     </ItemGroup>

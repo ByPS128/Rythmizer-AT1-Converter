@@ -13,7 +13,10 @@ internal enum DecisionSource
     Audio,
 
     /// <summary>V kroku nic nehraje.</summary>
-    Silence
+    Silence,
+
+    /// <summary>Nástroj z dat dema v programu Rythmizer (vstup XEX).</summary>
+    Program
 }
 
 /// <summary>Konečné rozhodnutí za jeden krok.</summary>
