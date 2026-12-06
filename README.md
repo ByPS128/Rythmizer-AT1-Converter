@@ -3,6 +3,10 @@
 Cílem projektu je převést skladbu z dema bicího automatu **Rythmizer AT1** pro Atari 8-bit do formátu **Amiga MOD**,
 v mono i stereo verzi. Důvodem je nostalgie po obou platformách a chuť vyzkoušet si vlastní dovednosti.
 
+[![Rythmizer AT1 na Atari při přehrávání dema, značka ● ukazuje právě hraný nástroj](AtariDrumSynthDemo2AmigaMod/Resources/image-with-mark.jpg)](https://www.youtube.com/watch?v=4Qq564dmzYI)
+
+[Video dema na YouTube](https://www.youtube.com/watch?v=4Qq564dmzYI)
+
 Projekt stojí na třech výzvách:
 
 1. **Video:** ze záznamu dema posbírat samply a sestavit playlist, tedy kdy hraje který nástroj.
