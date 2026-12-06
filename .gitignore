@@ -1,0 +1,12 @@
+# Build
+bin/
+obj/
+
+# IDE (Rider, VS Code, Visual Studio)
+.idea/
+.vscode/
+.vs/
+*.user
+
+# Ověření: velké WAV k poslechu, vždy se dají vyrobit znovu (AtariDrumSynthDemo2AmigaMod.Verify)
+output/verify/

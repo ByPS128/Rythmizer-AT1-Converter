@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>AtariDrumSynthDemo2AmigaMod.Verify</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\AtariDrumSynthDemo2AmigaMod\AtariDrumSynthDemo2AmigaMod.csproj" />
+        <!-- Petrův přehrávač MOD, repo vedle tohoto (C:\repo\github\ByPS\ModPlayer); používá se jako knihovna beze změn. -->
+        <ProjectReference Include="..\..\ModPlayer\src\ModPlayer\ModPlayer.csproj" />
+    </ItemGroup>
+
+</Project>
