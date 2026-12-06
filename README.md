@@ -23,8 +23,8 @@ a nacházet funkční řešení.
 - [rythmizer-demo-xex-stereo.mod](https://github.com/ByPS128/Rythmizer-AT1-Converter/raw/main/output/rythmizer-demo-xex-stereo.mod):
   stereo, salvy bubnů střídavě vlevo a vpravo
 
-Obě verze obsahují celé demo vyčtené z programu. Přehraje je třeba VLC, OpenMPT nebo foobar2000; Windows Media Player
-formát MOD neumí.
+Obě verze obsahují celé demo vyčtené z programu. Přehraje je třeba VLC, OpenMPT, foobar2000 nebo můj
+[ModPlayer](https://github.com/ByPS128/ModPlayer).
 
 ## Jak to funguje
 
